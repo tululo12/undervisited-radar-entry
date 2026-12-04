@@ -1,40 +1,36 @@
-# Undervisited Radar — Breakout Forecaster
+# Undervisited Radar v2 — Rank the Next Roblox Breakout
 
 ![make.fun](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)
 ![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/tululo12/undervisited-radar-entry/rank.svg)
 ![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/tululo12/undervisited-radar-entry/reward.svg)
 
 Entry for the make.fun bounty "Undervisited Radar: Rank the Next Roblox
-Breakout". The program reads a snapshot of game records from `/input/<id>.in`
-and writes a ranked list of at most 10 eligible game ids (visits under 25,000)
-to `/output/<id>.out`, likeliest to pass 100,000 visits within 30 days first.
+Breakout". Given a snapshot of Roblox games (visits, favorites, average
+session length, age, and 14 days of daily visits), it ranks the
+under-visited games (fewer than 25,000 visits) most likely to break out to
+100,000 visits within 30 days, and chooses how many to list.
 
-## How it works
+## Model v2
 
-- Each eligible game gets a breakout probability from an ensemble of two
-  models fitted on the 12 public practice snapshots:
-  - a gradient-boosted tree ensemble (160 depth-3 trees, logistic loss), and
-  - a ridge regression on the log margin between a mechanistic 30-day
-    projection of the game's daily visits and the visits it still needs.
-- Both models share 55 features per game: spike-resistant visit levels,
-  smoothed and shrunk log-linear growth slopes with fit quality (R², residual,
-  t-statistic), a one-day spike detector, favorites/session quality signals,
-  age, mechanistic projection margins at 7/14/21/30 days, the growth slope the
-  game would need to break out, the platform drift estimated from established
-  games (25,000+ visits), and interactions between them.
-- Eligible games are ranked by probability, and the list length is chosen to
-  maximize the expected final points: the choice weighs the 0.2/0.4/0.6 score
-  bars on breakout weeks against the chance that nothing breaks out (where
-  only an empty list scores), under a Poisson-binomial distribution over the
-  remaining eligible games.
+- **102 features per game**: shrunk log-linear growth fits over several
+  windows (full series, first 12 days, smoothed series, recent 7 days),
+  sustained and regression levels, spike-capped levels, projected 30-day
+  margins to the 100k threshold at several growth horizons, the slope
+  required to break out, volatility, launch behaviour, favorites/session
+  quality, age, platform drift from established games, and within-snapshot
+  rank/z-score features.
+- **Ensemble probability**: a depth-4 gradient-boosted tree model blended
+  with a ridge regression on the log-margin to 100k visits, with an age
+  gate that suppresses old games.
+- **Week-type detection**: a posterior over week types (none / quiet /
+  normal / viral) from platform drift, the number of fast growers, and the
+  total breakout probability mass; probabilities are rescaled per type.
+- **List-length calibration**: the output length L (0–10) maximises the
+  expected NDCG-style score, computed exactly by enumerating hit/miss
+  patterns of the picks against a Poisson-binomial distribution of the
+  remaining games, mixed over the week-type posterior. When no breakout is
+  likely, the entry outputs an empty list.
 
-The program is deterministic, uses only the Python standard library, and runs
-in well under the 2-second per-case cap. Fitted parameters live in
-`params.json`.
-
-## Files
-
-- `main.py` — the entrypoint (Python 3.13).
-- `params.json` — fitted model parameters (feature order, tree ensemble,
-  ridge weights).
-- `LICENSE` — MIT license.
+Pure Python 3.13 standard library, fully deterministic, well under a second
+per snapshot. Model parameters live in `params.json`; the entry point is
+`main.py` (input directory = first argument, output directory = second).
